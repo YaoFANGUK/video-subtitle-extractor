@@ -1026,11 +1026,32 @@ class SubtitleExtractor:
                     return
                 # value = (frame_no, processed_count)
                 if isinstance(value, tuple) and len(value) == 2:
-                    _, processed_count = value
+                    frame_no, processed_count = value
+                    ocr_pct = 0.0
+                    # 已知总任务数时使用精确比例
                     if total_tasks and total_tasks > 0:
-                        ocr_pct = min(99, processed_count / total_tasks * 100)
-                    else:
-                        ocr_pct = min(99, processed_count)
+                        ocr_pct = processed_count / total_tasks * 100
+                    # 总任务数要等帧提取结束才会由生产者告知，在此之前用“已识别帧在视频中的位置”
+                    # 估算进度；不能直接把帧数当百分比，否则进度条会在开场就冲到99%，之后长时间卡住
+                    total_frames = getattr(self, 'frame_count', 0) or 0
+                    if total_frames > 0:
+                        try:
+                            position = float(frame_no)
+                        except (TypeError, ValueError):
+                            position = 0.0
+                        if position > 0:
+                            fps = getattr(self, 'fps', 0) or 0
+                            if getattr(self, 'use_vsf', False) and fps > 0:
+                                # VideoSubFinder模式的帧号记为int(毫秒/fps)，换算回视频位置百分比
+                                position_pct = position * fps * fps / (total_frames * 1000) * 100
+                            else:
+                                position_pct = position / total_frames * 100
+                            if position_pct > ocr_pct:
+                                ocr_pct = position_pct
+                    if ocr_pct < 0:
+                        ocr_pct = 0.0
+                    elif ocr_pct > 100:
+                        ocr_pct = 100.0
                     self.update_progress(ocr=ocr_pct)
         options = {
             'REC_CHAR_TYPE': config.language.value,
