@@ -499,15 +499,28 @@ class SubtitleExtractor:
                 self.vsf_running = False
         else:
             # 定义执行命令
-            cmd = f"{path_vsf} -c -r -i \"{self.video_path}\" -o \"{self.temp_output_dir}\" -ces \"{self.vsf_subtitle}\" "
+            cmd = [
+                path_vsf,
+                '-c', '-r',
+                '-i', str(self.video_path),
+                '-o', str(self.temp_output_dir),
+                '-ces', str(self.vsf_subtitle),
+            ]
             if self.hardware_accelerator.has_accelerator():
-                cmd += "--use_cuda "
-            cmd += f"-te {top_end} -be {bottom_end} -le {left_end} -re {right_end} -nthr {cpu_count} -dsi "
-            cmd += f"--open_video_{config.videoSubFinderDecoder.value.value.lower()} "
+                cmd.append('--use_cuda')
+            cmd.extend([
+                '-te', str(top_end),
+                '-be', str(bottom_end),
+                '-le', str(left_end),
+                '-re', str(right_end),
+                '-nthr', str(cpu_count),
+                '-dsi',
+                f'--open_video_{config.videoSubFinderDecoder.value.value.lower()}',
+            ])
             self.vsf_running = True
             try:
                 p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=1,
-                                    close_fds='posix' in sys.builtin_module_names, shell=True,
+                                    close_fds='posix' in sys.builtin_module_names, shell=False,
                                     start_new_session=True)
                 Thread(target=vsf_output, daemon=True, args=(p.stderr,)).start()
                 ProcessManager.instance().add_process(p)
