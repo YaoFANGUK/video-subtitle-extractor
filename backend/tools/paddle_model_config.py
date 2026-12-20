@@ -1,4 +1,8 @@
 import os
+import warnings
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from backend.config import BASE_DIR, config
 
 
@@ -52,6 +56,53 @@ class PaddleModelConfig:
             if resolved:
                 self.MODEL_VERSION = 'V5'
                 self.DET_MODEL_PATH, self.REC_MODEL_PATH, self.DET_MODEL_NAME, self.REC_MODEL_NAME = resolved
+
+    @staticmethod
+    def _ensure_onnx(model_dir):
+        from filelock import FileLock
+
+        directory = Path(model_dir)
+        model = directory / 'inference.json'
+        params = directory / 'inference.pdiparams'
+        target = directory / 'inference.onnx'
+        # 主进程和 OCR 子进程可能同时首次加载同一模型。
+        with FileLock(f'{target}.lock'):
+            modified = max(model.stat().st_mtime_ns, params.stat().st_mtime_ns)
+            if target.is_file() and target.stat().st_mtime_ns >= modified:
+                return
+
+            import paddle2onnx
+            data = paddle2onnx.export(str(model), str(params), opset_version=14)
+            if not data:
+                raise RuntimeError(f"Failed to convert {model}")
+            with TemporaryDirectory(dir=directory) as temp:
+                path = Path(temp) / target.name
+                path.write_bytes(data)
+                path.replace(target)
+
+    def create_model(self, model_class, **kwargs):
+        device_id = self.hardware_accelerator.amd_device_id
+        if device_id is None:
+            if not self.hardware_accelerator.has_accelerator():
+                kwargs['device'] = 'cpu'
+            return model_class(**kwargs)
+
+        # PaddleX 的 gpu 选项要求 CUDA。DirectML 通过 ONNX Runtime 选择设备。
+        kwargs['device'] = 'cpu'
+        try:
+            self._ensure_onnx(self.DET_MODEL_PATH)
+            if 'text_recognition_model_dir' in kwargs:
+                self._ensure_onnx(self.REC_MODEL_PATH)
+            return model_class(**kwargs, engine='onnxruntime', engine_config={
+                'providers': ['DmlExecutionProvider'],
+                'provider_options': [{'device_id': device_id}],
+                'enable_mem_pattern': False,
+                'execution_mode': 'sequential',
+                'log_severity_level': 3,
+            })
+        except Exception as exc:
+            warnings.warn(f"AMD DirectML initialization failed, falling back to CPU: {exc}")
+            return model_class(**kwargs)
 
     def _get_v5_rec_model_name(self, lang):
         """
