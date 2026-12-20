@@ -21,7 +21,7 @@ class SubtitleDetect:
         kwargs = {'model_dir': model_config.DET_MODEL_PATH}
         if model_config.DET_MODEL_NAME:
             kwargs['model_name'] = model_config.DET_MODEL_NAME
-        self.text_detector = TextDetection(**kwargs)
+        self.text_detector = model_config.create_model(TextDetection, **kwargs)
 
     def detect_subtitle(self, img):
         """

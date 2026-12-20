@@ -1,3 +1,4 @@
+import warnings
 from backend.config import tr
 import paddle
 
@@ -56,8 +57,29 @@ class HardwareAccelerator:
                     continue
                 print(tr['Main']['OnnxExecutionProviderDetected'].format(provider))
                 self.__onnx_providers.append(provider)
-        except ModuleNotFoundError as e:
+        except (ImportError, OSError):
             print(tr['Main']['OnnxRuntimeNotInstall'])
+
+    @property
+    def amd_device_id(self):
+        if "DmlExecutionProvider" not in self.onnx_providers:
+            return None
+        import onnxruntime as ort
+        if not hasattr(ort, "get_ep_devices"):
+            return None
+        # DirectML 会枚举不同厂商的显卡，按 DXGI 性能排序，使用实际的设备编号。
+        adapters = []
+        try:
+            for ep in ort.get_ep_devices():
+                if ep.ep_name != "DmlExecutionProvider" or ep.device.type != ort.OrtHardwareDeviceType.GPU:
+                    continue
+                if ep.device.vendor_id == 0x1002 and "device_id" in ep.ep_options:
+                    device_id = int(ep.ep_options["device_id"])
+                    rank = int(ep.device.metadata.get("DxgiHighPerformanceIndex", device_id))
+                    adapters.append((rank, device_id))
+        except Exception as exc:
+            warnings.warn(f"DirectML device enumeration failed: {exc}")
+        return min(adapters)[1] if adapters else None
 
     def has_accelerator(self):
         if not self.__enabled:

@@ -9,8 +9,7 @@ from backend.tools.paddle_model_config import PaddleModelConfig
 class OcrRecogniser:
     def __init__(self):
         self.recogniser = None
-        # 占位，应该由main.py初始化
-        self.hardware_accelerator = HardwareAccelerator()
+        self.hardware_accelerator = None
 
     @staticmethod
     def y_round(y):
@@ -83,6 +82,8 @@ class OcrRecogniser:
         return sorted_dt_box, sorted_rec_res
 
     def init_model(self):
+        if self.hardware_accelerator is None:
+            self.hardware_accelerator = HardwareAccelerator.instance()
         model_config = PaddleModelConfig(self.hardware_accelerator)
 
         # PaddleOCR 3.x 使用 device 参数替代 use_gpu
@@ -105,7 +106,7 @@ class OcrRecogniser:
         if model_config.REC_MODEL_NAME:
             kwargs['text_recognition_model_name'] = model_config.REC_MODEL_NAME
 
-        return PaddleOCR(**kwargs)
+        return model_config.create_model(PaddleOCR, **kwargs)
 
 
 def get_coordinates(dt_box):
